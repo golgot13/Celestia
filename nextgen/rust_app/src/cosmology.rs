@@ -192,6 +192,9 @@ impl CosmologicalParameters {
 
     pub fn age_gyr(self) -> Result<f64, String> {
         self.validate()?;
+        if self.omega_matter == 0.0 && self.omega_radiation == 0.0 && self.omega_lambda > 0.0 {
+            return Err("l'univers de de Sitter n'a pas d'age fini depuis un Big Bang".to_string());
+        }
         let integral = integrate_simpson(
             |a| 1.0 / (a * self.expansion_rate_at_scale_factor(a)),
             1.0e-8,
@@ -330,12 +333,18 @@ impl CosmologicalParameters {
         if !scale_factor.is_finite() || !(0.0..=1.0).contains(&scale_factor) {
             return Err("le facteur d'echelle doit etre compris entre 0 et 1".to_string());
         }
+        if self.omega_matter == 0.0 {
+            return Ok(0.0);
+        }
         let numerator = self.growth_unnormalized(scale_factor);
         let normalization = self.growth_unnormalized(1.0);
         Ok(numerator / normalization)
     }
 
     pub fn linear_growth_rate(self, scale_factor: f64) -> Result<f64, String> {
+        if self.omega_matter == 0.0 {
+            return Ok(0.0);
+        }
         let omega_m = self.matter_fraction_at_scale_factor(scale_factor)?;
         Ok(omega_m.powf(0.55))
     }

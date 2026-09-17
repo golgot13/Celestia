@@ -72,7 +72,7 @@ fn main() {
     let comoving = required(cosmology.comoving_distance_mpc(redshift));
     let luminosity = required(cosmology.luminosity_distance_mpc(redshift));
     let lookback = required(cosmology.lookback_time_gyr(redshift));
-    let age = required(cosmology.age_gyr());
+    let age = cosmology.age_gyr().ok();
     let scale_factor = 1.0 / (1.0 + redshift);
     let growth = required(cosmology.linear_growth_factor(scale_factor));
     let growth_rate = required(cosmology.linear_growth_rate(scale_factor));
@@ -94,7 +94,10 @@ fn main() {
     println!("  \"growth_rate\": {growth_rate:.8},");
     println!("  \"sigma8\": {:.8},", LinearPerturbationParameters::PLANCK_2018.sigma8);
     println!("  \"scalar_spectral_index\": {:.8},", LinearPerturbationParameters::PLANCK_2018.scalar_spectral_index);
-    println!("  \"age_gyr\": {age:.8}");
+    match age {
+        Some(value) => println!("  \"age_gyr\": {value:.8}"),
+        None => println!("  \"age_gyr\": null"),
+    }
     println!("}}");
 }
 
