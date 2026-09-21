@@ -221,7 +221,7 @@ pub fn seeing_assessment_to_json(assessment: &SeeingAssessment) -> String {
         assessment.fwhm_arcsec,
         assessment.plate_scale_arcsec_per_pixel,
         assessment.star_count,
-        assessment.seeing_quality
+        crate::jsonutil::escape_json_string(assessment.seeing_quality)
     )
 }
 
@@ -260,5 +260,16 @@ mod tests {
         assert!((assessment.average_fwhm_pixels - 2.15).abs() < 1e-4);
         assert!((assessment.fwhm_arcsec - 1.72).abs() < 1e-4);
         assert_eq!(assessment.seeing_quality, "Good (1.5-2.5\")");
+    }
+
+    #[test]
+    fn to_json_escapes_embedded_quotes_in_seeing_quality() {
+        // `seeing_quality` contient un guillemet litteral (notation arcsec, ex: 1.5-2.5").
+        // Sans echappement, la sortie JSON serait structurellement invalide.
+        let fwhms = vec![2.1, 2.3, 2.0, 2.2];
+        let assessment = assess_seeing_quality(&fwhms, 0.8);
+        let json = seeing_assessment_to_json(&assessment);
+
+        assert!(json.contains("\"seeing_quality\": \"Good (1.5-2.5\\\")\""));
     }
 }

@@ -43,8 +43,8 @@ pub fn run_ephemeris_benchmark(sample_count: usize) -> BenchmarkReport {
             let phase = mean_anomaly_from_jd(julian_day);
             EphemerisSample {
                 julian_day,
-                right_ascension_rad: phase,
-                declination_rad: 0.5 * phase.sin(),
+                ra_rad: phase,
+                dec_rad: 0.5 * phase.sin(),
             }
         })
         .collect();
@@ -56,8 +56,8 @@ pub fn run_ephemeris_benchmark(sample_count: usize) -> BenchmarkReport {
         let to = window[1];
         let target = (from.julian_day + to.julian_day) * 0.5;
         let result = interpolate_ephemeris(from, to, target);
-        let expected_ra = (from.right_ascension_rad + to.right_ascension_rad) * 0.5;
-        let expected_dec = (from.declination_rad + to.declination_rad) * 0.5;
+        let expected_ra = (from.ra_rad + to.ra_rad) * 0.5;
+        let expected_dec = (from.dec_rad + to.dec_rad) * 0.5;
         let ra_error = (result.ra_rad - expected_ra).abs();
         let dec_error = (result.dec_rad - expected_dec).abs();
         max_error = max_error.max(ra_error).max(dec_error);
@@ -97,13 +97,13 @@ pub fn evaluate_ephemeris_benchmark_threshold(
 
     let sample_a = EphemerisSample {
         julian_day: 2451545.0,
-        right_ascension_rad: 0.2,
-        declination_rad: 0.3,
+        ra_rad: 0.2,
+        dec_rad: 0.3,
     };
     let sample_b = EphemerisSample {
         julian_day: 2451555.0,
-        right_ascension_rad: 0.8,
-        declination_rad: 1.1,
+        ra_rad: 0.8,
+        dec_rad: 1.1,
     };
 
     let target_jd: Vec<f64> = (0..sample_count)

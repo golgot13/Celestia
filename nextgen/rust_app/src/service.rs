@@ -60,7 +60,9 @@ M45,56.75,24.1167,3
 "#;
 
         let result = execute_service(text, "R", 60.0, 2, Some(std::env::temp_dir().to_str().unwrap())).unwrap();
-        assert_eq!(result.phase, super::ServicePhase::Complete);
-        assert!(result.runtime.controller.ready);
+        // Aucune trame reellement acquise fournie: le service ne doit pas se
+        // declarer "Complete" sur la base de donnees simulees.
+        assert_eq!(result.phase, super::ServicePhase::PublishResults);
+        assert!(!result.runtime.controller.ready);
     }
 }

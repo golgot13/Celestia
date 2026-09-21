@@ -190,7 +190,7 @@ pub fn schedule_plan_to_json(plan: &SchedulePlan) -> String {
         json.push_str(&obs.rank.to_string());
         json.push_str(",\n");
         json.push_str("      \"target_name\": \"");
-        json.push_str(obs.target_name);
+        json.push_str(&crate::jsonutil::escape_json_string(obs.target_name));
         json.push_str("\",\n");
         json.push_str("      \"ra_deg\": ");
         json.push_str(&format!("{:.4}", obs.ra_deg));

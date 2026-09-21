@@ -57,7 +57,7 @@ pub fn campaign_report_to_json(report: &CampaignReport) -> String {
     for (index, summary) in report.summaries.iter().enumerate() {
         json.push_str("    {\n");
         json.push_str("      \"target_name\": \"");
-        json.push_str(summary.target_name);
+        json.push_str(&crate::jsonutil::escape_json_string(summary.target_name));
         json.push_str("\",\n");
         json.push_str("      \"successful_reductions\": ");
         json.push_str(&summary.successful_reductions.to_string());

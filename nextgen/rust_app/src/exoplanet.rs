@@ -228,7 +228,7 @@ pub fn fit_transit_depth_least_squares(
 pub fn transit_parameters_to_json(params: &TransitParameters, system: &ExoplanetSystem) -> String {
     format!(
         "{{\n  \"system_name\": \"{}\",\n  \"planet_radius_ratio_k\": {:.4},\n  \"impact_parameter_b\": {:.4},\n  \"transit_depth_ppm\": {:.1},\n  \"total_duration_hours_t14\": {:.2},\n  \"full_transit_duration_hours_t23\": {:.2},\n  \"is_transiting\": {}\n}}\n",
-        system.name,
+        crate::jsonutil::escape_json_string(system.name),
         system.planet_radius_ratio_k,
         params.impact_parameter_b,
         params.transit_depth_ppm,

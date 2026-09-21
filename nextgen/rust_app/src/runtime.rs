@@ -68,8 +68,10 @@ M45,56.75,24.1167,3
 "#;
 
         let result = run_application_runtime(text, "R", 60.0, 2, Some(std::env::temp_dir().to_str().unwrap())).unwrap();
-        assert_eq!(result.state, super::RuntimeState::Complete);
-        assert!(result.controller.ready);
+        // Aucune trame reellement acquise fournie: le cycle ne doit pas se declarer
+        // "Complete" sur la base de donnees simulees.
+        assert_eq!(result.state, super::RuntimeState::Ready);
+        assert!(!result.controller.ready);
         assert_eq!(result.config_name, "NGC_Example");
     }
 }

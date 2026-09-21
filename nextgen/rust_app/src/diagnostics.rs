@@ -133,7 +133,7 @@ pub fn diagnostic_report_to_json(report: &SystemDiagnosticReport) -> String {
 
     for (index, log) in report.diagnostic_log.iter().enumerate() {
         json.push_str("    \"");
-        json.push_str(log);
+        json.push_str(&crate::jsonutil::escape_json_string(log));
         json.push('"');
         if index + 1 < report.diagnostic_log.len() {
             json.push(',');
@@ -192,5 +192,49 @@ mod tests {
         let json = diagnostic_report_to_json(&report);
         assert!(json.contains("\"system_healthy\": true"));
         assert!(json.contains("\"cpu_avx2_supported\": true"));
+    }
+
+    #[test]
+    fn empty_inputs_yield_neutral_metrics() {
+        let wcs = WcsTransform {
+            crpix_x: 0.0,
+            crpix_y: 0.0,
+            crval_ra_deg: 0.0,
+            crval_dec_deg: 0.0,
+            cd11: 1.0,
+            cd12: 0.0,
+            cd21: 0.0,
+            cd22: 1.0,
+        };
+        assert_eq!(evaluate_astrometry_residuals(&wcs, &[]), 0.0);
+        assert_eq!(evaluate_calibration_snr(&[]), 0.0);
+    }
+
+    #[test]
+    fn reports_unhealthy_when_thresholds_are_exceeded() {
+        let cpu = CpuFeatureFlags {
+            x86_64: true,
+            sse2: true,
+            avx2: false,
+        };
+        let controller_result = ObservationControllerResult {
+            campaign_ready: true,
+            session_ready: true,
+            acquisition_ready: true,
+            astrometry_ready: true,
+            report_ready: true,
+            report_path: None,
+            session_path: None,
+            ready: true,
+        };
+
+        // RMS au-dela du seuil (0.05 deg) et SNR faible (< 5.0, non nul).
+        let report = run_system_diagnostics(&cpu, &controller_result, 0.5, 2.0);
+        assert!(!report.metrics.system_healthy);
+        assert!(!report.metrics.cpu_avx2_supported);
+        assert!(report
+            .diagnostic_log
+            .iter()
+            .any(|line| line.contains("WARNINGS or ERRORS")));
     }
 }

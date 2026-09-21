@@ -26,6 +26,7 @@ pub mod geo;
 pub mod guiding;
 pub mod instrument;
 pub mod iod;
+pub mod jsonutil;
 pub mod ledger;
 pub mod lightcurve;
 pub mod mosaic;
@@ -35,6 +36,7 @@ pub mod optics;
 pub mod orbit_elements;
 pub mod orchestrator;
 pub mod photometry_calib;
+pub mod physics;
 pub mod pipeline;
 pub mod platesolve;
 pub mod pointing;
@@ -55,6 +57,7 @@ pub mod starcatalog;
 pub mod stellar;
 pub mod tabular;
 pub mod transient;
+pub mod universe;
 
 pub use abi::{
     AstroBatchHeader, AstroStatus, ASTRO_ABI_VERSION_MAJOR, ASTRO_ABI_VERSION_MINOR,
@@ -63,8 +66,8 @@ pub use abi::{
 pub use app::{build_application, ObservatoryApplication};
 pub use astro::{summarize_samples, MeasurementSummary};
 pub use astrometry::{
-    pixel_to_world, solve_wcs_from_reference_points, world_to_pixel, PixelCoord, WcsTransform,
-    WorldCoord,
+    extract_wcs_from_header, pixel_to_world, solve_wcs_from_reference_points, world_to_pixel,
+    PixelCoord, WcsTransform, WorldCoord,
 };
 pub use bench::{run_ephemeris_benchmark, BenchmarkReport};
 pub use bodies::{
@@ -145,6 +148,7 @@ pub use iod::{
     iod_result_to_json, solve_gauss_initial_orbit_determination,
     state_vector_to_keplerian_elements, AstrometricObservation, IODResult,
 };
+pub use jsonutil::escape_json_string;
 pub use ledger::{LedgerEntry, LedgerEventType, SessionLedger};
 pub use lightcurve::{
     analyze_light_curve, compute_differential_photometry, compute_lomb_scargle_periodogram,
@@ -175,6 +179,10 @@ pub use photometry_calib::{
     calibrate_target_magnitude, calibration_result_to_json, compute_instrumental_magnitude,
     solve_zero_point_and_extinction, CalibratedStarMagnitude, ObservedStarPhotometry,
     StandardStar, ZeroPointCalibration,
+};
+pub use physics::{
+    black_hole_observables, classical_pair_force, BlackHoleObservables, ChargedParticle,
+    ForceVector, InteractionChannel, PhysicsScale,
 };
 pub use pipeline::{reduce_sequence, ReductionRequest, SequenceReductionResult};
 pub use platesolve::{
@@ -241,4 +249,9 @@ pub use tabular::Table;
 pub use transient::{
     compute_difference_image_2d, estimate_scale_factor_2d, transient_result_to_json,
     SubtractionResult, TransientCandidate, TransientClassification,
+};
+pub use universe::{
+    ComparisonMetric, CoordinateFrame, DistanceObservation, ObservablePoint, ObservableSlice,
+    ModelFit, PhysicalLawSet, ScaleModel, ScenarioComparison, SimulationDomain,
+    SimulationProfile, UniverseVersion, rank_builtin_models,
 };

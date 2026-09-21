@@ -84,7 +84,7 @@ impl SessionLedger {
         let mut json = String::new();
         json.push_str("{\n");
         json.push_str("  \"session_id\": \"");
-        json.push_str(&self.session_id);
+        json.push_str(&crate::jsonutil::escape_json_string(&self.session_id));
         json.push_str("\",\n");
         json.push_str("  \"entry_count\": ");
         json.push_str(&self.entries.len().to_string());
@@ -101,13 +101,13 @@ impl SessionLedger {
             json.push_str("\",\n");
             json.push_str("      \"target_name\": ");
             if let Some(target) = &entry.target_name {
-                json.push_str(&format!("\"{}\"", target));
+                json.push_str(&format!("\"{}\"", crate::jsonutil::escape_json_string(target)));
             } else {
                 json.push_str("null");
             }
             json.push_str(",\n");
             json.push_str("      \"message\": \"");
-            json.push_str(&entry.message.replace('"', "\\\""));
+            json.push_str(&crate::jsonutil::escape_json_string(&entry.message));
             json.push_str("\",\n");
             json.push_str("      \"timestamp_ms\": ");
             json.push_str(&entry.timestamp_ms.to_string());

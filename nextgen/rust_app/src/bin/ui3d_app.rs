@@ -15,8 +15,9 @@ use observatory_core::{
     sample_diurnal_track, scan_frame_directory, schedule_observation_queue, solar_system_catalogue,
     stack_frame_files, start_capture, AtmosphericConditions, BodyClass, BodyOrientation,
     CalibrationFrame, CampaignTarget, CampaignTargetConfig, CaptureResult, CaptureSession,
-    CosmologicalParameters, DetectionParams, FrameAnalysis, FrameFileEntry, GeographicCoord,
-    LinearPerturbationParameters, MountState, OrbitModel, UniverseModel,
+    DetectionParams, FrameAnalysis, FrameFileEntry, GeographicCoord,
+    LinearPerturbationParameters, MountState, OrbitModel, SimulationDomain, SimulationProfile,
+    UniverseModel, UniverseVersion, black_hole_observables,
     PointingModelTerms, PpmImage, QcThresholds, ReferencePlane, RingGeometry, SchedulePlan,
     SiteLimits, SkyChart, SkyObjectClass, SkyObjectRequest, SolarSystemBody, StackedResult,
     StackingMethod, StackingParams,
@@ -956,6 +957,8 @@ struct RenderState {
 
     star_vertex_buffer: wgpu::Buffer,
     star_count: u32,
+    observable_vertex_buffer: wgpu::Buffer,
+    observable_count: u32,
     sky_vertex_buffer: wgpu::Buffer,
     sky_index_buffer: wgpu::Buffer,
     sky_index_count: u32,
@@ -987,9 +990,11 @@ struct RenderState {
     nav_expanded: bool,
     operations: OperationsState,
     science: ScienceState,
-    cosmology: CosmologicalParameters,
     universe_model: UniverseModel,
+    universe_version: UniverseVersion,
     cosmology_redshift: f64,
+    black_hole_mass_solar: f64,
+    black_hole_spin: f64,
     title_last_update: Instant,
 
     egui_ctx: egui::Context,
@@ -1607,6 +1612,24 @@ impl RenderState {
             &star_vertices,
             wgpu::BufferUsages::VERTEX,
         );
+        let simulation_profile = SimulationProfile {
+            domain: SimulationDomain::ObservableUniverse,
+            resolution: 64,
+            time_steps: 8,
+            observable_radius_mpc: 14_000.0,
+            max_entities: 10_000,
+        };
+        let universe_version = UniverseVersion::from_model(
+            UniverseModel::PlanckLambdaCdm,
+            simulation_profile,
+        );
+        let observable_vertices = observable_slice_vertices(&universe_version)?;
+        let observable_vertex_buffer = create_vertex_buffer_with_fallback(
+            &device,
+            "observable_universe_vertex_buffer",
+            &observable_vertices,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        );
 
         let mut guide_vertices = Vec::<GuideVertex>::with_capacity(scene.targets.len().saturating_mul(2));
         for target in &scene.targets {
@@ -1690,6 +1713,8 @@ impl RenderState {
             ring_index_count: ring_indices.len() as u32,
             star_vertex_buffer,
             star_count: star_vertices.len() as u32,
+            observable_vertex_buffer,
+            observable_count: observable_vertices.len() as u32,
             sky_vertex_buffer,
             sky_index_buffer,
             sky_index_count: sky_indices.len() as u32,
@@ -1722,9 +1747,11 @@ impl RenderState {
                 frames_dir.clone(),
             ),
             science: ScienceState::new(frames_dir, scene.calibration, scene.detection_threshold),
-            cosmology: CosmologicalParameters::PLANCK_2018,
             universe_model: UniverseModel::PlanckLambdaCdm,
+            universe_version,
             cosmology_redshift: 0.0,
+            black_hole_mass_solar: 10.0,
+            black_hole_spin: 0.0,
             title_last_update: Instant::now(),
             egui_ctx,
             egui_state,
@@ -1741,6 +1768,14 @@ impl RenderState {
         self.config.height = new_size.height;
         self.surface.configure(&self.device, &self.config);
         self.depth = DepthBuffer::new(&self.device, &self.config);
+    }
+
+    fn refresh_observable_vertices(&mut self) {
+        if let Ok(vertices) = observable_slice_vertices(&self.universe_version) {
+            self.queue
+                .write_buffer(&self.observable_vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+            self.observable_count = vertices.len() as u32;
+        }
     }
 
     fn process_window_event(&mut self, event: &WindowEvent) {
@@ -3402,37 +3437,81 @@ impl RenderState {
                                 }
                             });
                         if self.universe_model != previous_model {
-                            self.cosmology = self.universe_model.parameters();
+                            self.universe_version = UniverseVersion::from_model(
+                                self.universe_model,
+                                self.universe_version.simulation,
+                            );
+                            self.refresh_observable_vertices();
                         }
                         ui.horizontal(|ui| {
                             if ui.button("Ouvert").clicked() {
                                 self.universe_model = UniverseModel::OpenLambdaCdm;
-                                self.cosmology = self.universe_model.parameters();
+                                self.universe_version = UniverseVersion::from_model(
+                                    self.universe_model,
+                                    self.universe_version.simulation,
+                                );
+                                self.refresh_observable_vertices();
                             }
                             if ui.button("Plat").clicked() {
                                 self.universe_model = UniverseModel::PlanckLambdaCdm;
-                                self.cosmology = self.universe_model.parameters();
+                                self.universe_version = UniverseVersion::from_model(
+                                    self.universe_model,
+                                    self.universe_version.simulation,
+                                );
+                                self.refresh_observable_vertices();
                             }
                             if ui.button("Ferme").clicked() {
                                 self.universe_model = UniverseModel::ClosedLambdaCdm;
-                                self.cosmology = self.universe_model.parameters();
+                                self.universe_version = UniverseVersion::from_model(
+                                    self.universe_model,
+                                    self.universe_version.simulation,
+                                );
+                                self.refresh_observable_vertices();
                             }
                         });
+                        ui.label(RichText::new("Lois physiques du scenario").strong());
+                        let gravity_changed = ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut self.universe_version.physical_laws.gravity_multiplier,
+                                    0.25..=4.0,
+                                )
+                                .logarithmic(true)
+                                .text("gravite effective"),
+                            )
+                            .changed();
+                        let luminosity_changed = ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut self.universe_version.physical_laws.luminosity_multiplier,
+                                    0.25..=4.0,
+                                )
+                                .logarithmic(true)
+                                .text("luminosite effective"),
+                            )
+                            .changed();
+                        if gravity_changed || luminosity_changed {
+                            self.refresh_observable_vertices();
+                        }
+                        ui.label(format!(
+                            "facteurs actifs: gravite {:.3}, luminosite {:.3}",
+                            self.universe_version.physical_laws.gravity_multiplier,
+                            self.universe_version.physical_laws.luminosity_multiplier
+                        ));
                         ui.add(
                             egui::Slider::new(&mut self.cosmology_redshift, 0.0..=20.0)
                                 .text("redshift z"),
                         );
-                        let geometry = match self.cosmology.geometry() {
+                        let cosmology = self.universe_version.physical_laws.cosmology;
+                        let geometry = match cosmology.geometry() {
                             observatory_core::SpatialGeometry::Open => "ouverte",
                             observatory_core::SpatialGeometry::Flat => "plate",
                             observatory_core::SpatialGeometry::Closed => "fermee",
                         };
-                        let hubble = self
-                            .cosmology
+                        let hubble = cosmology
                             .hubble_at_redshift(self.cosmology_redshift)
                             .unwrap_or(f64::NAN);
-                        let distance = self
-                            .cosmology
+                        let distance = cosmology
                             .luminosity_distance_mpc(self.cosmology_redshift)
                             .unwrap_or(f64::NAN);
                         ui.label(format!("geometrie: {geometry}"));
@@ -3440,24 +3519,24 @@ impl RenderState {
                         ui.label(format!("distance luminosite: {distance:.3} Mpc"));
                         ui.label(format!(
                             "distance angulaire: {:.3} Mpc",
-                            self.cosmology
+                            cosmology
                                 .angular_diameter_distance_mpc(self.cosmology_redshift)
                                 .unwrap_or(f64::NAN)
                         ));
                         ui.label(format!(
                             "q(z)={:.4}, j(z)={:.4}",
-                            self.cosmology
+                            cosmology
                                 .deceleration_parameter(self.cosmology_redshift)
                                 .unwrap_or(f64::NAN),
-                            self.cosmology
+                            cosmology
                                 .jerk_parameter(self.cosmology_redshift)
                                 .unwrap_or(f64::NAN)
                         ));
                         let scale_factor = 1.0 / (1.0 + self.cosmology_redshift);
                         ui.label(format!(
                             "croissance D(a)={:.5}, f(a)={:.5}",
-                            self.cosmology.linear_growth_factor(scale_factor).unwrap_or(f64::NAN),
-                            self.cosmology.linear_growth_rate(scale_factor).unwrap_or(f64::NAN)
+                            cosmology.linear_growth_factor(scale_factor).unwrap_or(f64::NAN),
+                            cosmology.linear_growth_rate(scale_factor).unwrap_or(f64::NAN)
                         ));
                         ui.label(format!(
                             "perturbations: sigma8 {:.3}, n_s {:.3}, neutrinos Omega {:.4}",
@@ -3465,7 +3544,68 @@ impl RenderState {
                             LinearPerturbationParameters::PLANCK_2018.scalar_spectral_index,
                             LinearPerturbationParameters::PLANCK_2018.omega_neutrino
                         ));
-                        ui.label(format!("age actuelle: {:.3} milliards d'annees", self.cosmology.age_gyr().unwrap_or(f64::NAN)));
+                        ui.label(format!("age actuelle: {:.3} milliards d'annees", cosmology.age_gyr().unwrap_or(f64::NAN)));
+                        if let Ok(slice) = self.universe_version.simulate_observable_slice(
+                            0.0,
+                            self.cosmology_redshift.max(1.0),
+                            8,
+                        ) {
+                            if let Some(last) = slice.points.last() {
+                                ui.label(format!(
+                                    "tranche observable: {} points, {:.3} Mpc a z={:.3}",
+                                    slice.points.len(),
+                                    last.comoving_distance_mpc,
+                                    last.redshift
+                                ));
+                            }
+                        }
+                        let reference_universe = UniverseVersion::from_model(
+                            UniverseModel::PlanckLambdaCdm,
+                            self.universe_version.simulation,
+                        );
+                        if let Ok(comparison) = self.universe_version.compare_to_universe(
+                            &reference_universe,
+                            0.0,
+                            self.cosmology_redshift.max(1.0),
+                            8,
+                        ) {
+                            ui.label(format!(
+                                "ecart au scenario Planck: biais moyen {:+.3} Mpc, RMS {:.3} Mpc",
+                                comparison.mean_comoving_distance_delta_mpc,
+                                comparison.rms_comoving_distance_delta_mpc
+                            ));
+                            ui.label(format!(
+                                "ecart maximal: {:.3} Mpc sur {} points",
+                                comparison.max_absolute_comoving_distance_delta_mpc,
+                                comparison.sample_count
+                            ));
+                        }
+
+                        ui.separator();
+                        ui.label(RichText::new("Relativite forte: trou noir de Kerr").strong());
+                        ui.add(
+                            egui::Slider::new(&mut self.black_hole_mass_solar, 0.001..=1.0e9)
+                                .logarithmic(true)
+                                .text("masse (M Soleil)"),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.black_hole_spin, -1.0..=1.0)
+                                .text("spin dimensionnel a"),
+                        );
+                        if let Ok(black_hole) = black_hole_observables(
+                            self.black_hole_mass_solar * observatory_core::physics::SOLAR_MASS_KG,
+                            self.black_hole_spin,
+                        ) {
+                            ui.label(format!(
+                                "horizon Kerr: {:.3e} m, ISCO: {:.3e} m",
+                                black_hole.kerr_outer_horizon_radius_m,
+                                black_hole.innermost_stable_circular_orbit_m
+                            ));
+                            ui.label(format!(
+                                "temperature Hawking: {:.3e} K",
+                                black_hole.hawking_temperature_k
+                            ));
+                        }
 
                         ui.separator();
                         ui.label(RichText::new("Corps celestes").strong());
@@ -3916,6 +4056,13 @@ impl RenderState {
                     pass.set_bind_group(0, &self.view_bind_group, &[]);
                     pass.set_vertex_buffer(0, self.star_vertex_buffer.slice(..));
                     pass.draw(0..self.star_count, 0..1);
+                }
+
+                if self.observable_count > 0 {
+                    pass.set_pipeline(&self.star_pipeline);
+                    pass.set_bind_group(0, &self.view_bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.observable_vertex_buffer.slice(..));
+                    pass.draw(0..self.observable_count, 0..1);
                 }
 
                 if self.show_guides && self.guide_vertex_count > 1 {
@@ -4826,6 +4973,35 @@ fn generate_background_stars(count: usize, radius: f32) -> Vec<StarVertex> {
     stars
 }
 
+fn observable_slice_vertices(universe: &UniverseVersion) -> Result<Vec<StarVertex>, String> {
+    let slice = universe.simulate_observable_slice(0.01, 4.0, 32)?;
+    let scene_radius = 80.0_f64;
+    let observable_radius = universe.simulation.observable_radius_mpc;
+    let structure_scale = slice.structure_scale;
+    let luminosity_scale = slice.luminosity_scale;
+    let mut vertices = Vec::with_capacity(slice.points.len());
+
+    for (index, point) in slice.points.iter().enumerate() {
+        let radius = (point.comoving_distance_mpc / observable_radius).clamp(0.0, 1.0)
+            * scene_radius
+            * structure_scale;
+        let longitude = index as f64 * 2.399_963_229_728_653;
+        let latitude = (index as f64 * 0.618_033_988_749_894_9).sin() * 0.65;
+        let cos_latitude = latitude.cos();
+        vertices.push(StarVertex {
+            position: [
+                (radius * cos_latitude * longitude.cos()) as f32,
+                (radius * latitude.sin()) as f32,
+                (radius * cos_latitude * longitude.sin()) as f32,
+            ],
+            color: [0.35, 0.82, 1.0],
+            irradiance: (1.8 * luminosity_scale) as f32,
+        });
+    }
+
+    Ok(vertices)
+}
+
 fn resolve_catalog_path(explicit_path: Option<&str>) -> Result<Option<PathBuf>, String> {
     if let Some(path) = explicit_path {
         let path = PathBuf::from(path);
@@ -5155,6 +5331,7 @@ mod tests {
             ra_deg: 0.0,
             dec_deg: 0.0,
             priority: 5,
+            frame_path: None,
         };
         let position = ra_dec_to_cartesian(&target, 10.0);
         assert!((position[0] - 10.0).abs() < 1e-6);
@@ -5169,6 +5346,7 @@ mod tests {
             ra_deg: 90.0,
             dec_deg: 30.0,
             priority: 6,
+            frame_path: None,
         };
         let position = ra_dec_to_cartesian_f64(&target, 10.0);
         assert!((position[0].abs() - 0.0).abs() < 1e-12);

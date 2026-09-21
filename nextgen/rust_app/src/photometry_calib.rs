@@ -140,7 +140,7 @@ pub fn calibrate_target_magnitude(
 pub fn calibration_result_to_json(cal: &ZeroPointCalibration) -> String {
     format!(
         "{{\n  \"filter\": \"{}\",\n  \"zero_point_mag\": {:.4},\n  \"extinction_coefficient\": {:.4},\n  \"residual_rms_mag\": {:.4},\n  \"reference_star_count\": {},\n  \"valid\": {}\n}}\n",
-        cal.filter,
+        crate::jsonutil::escape_json_string(&cal.filter),
         cal.zero_point_mag,
         cal.extinction_coefficient,
         cal.residual_rms_mag,
@@ -185,5 +185,77 @@ mod tests {
 
         let target_cal = calibrate_target_magnitude(&obs[0], &cal).unwrap();
         assert!((target_cal.calibrated_mag - 10.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rejects_non_positive_flux_or_exposure() {
+        assert!(compute_instrumental_magnitude(0.0, 1.0).is_err());
+        assert!(compute_instrumental_magnitude(-5.0, 1.0).is_err());
+        assert!(compute_instrumental_magnitude(100.0, 0.0).is_err());
+        assert!(compute_instrumental_magnitude(100.0, -1.0).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_or_non_matching_observations() {
+        let catalog: Vec<StandardStar> = Vec::new();
+        let observations: Vec<ObservedStarPhotometry> = Vec::new();
+        assert!(solve_zero_point_and_extinction(&observations, &catalog, "V").is_err());
+
+        let mut cat_mags = HashMap::new();
+        cat_mags.insert("V", 10.0);
+        let catalog = vec![StandardStar {
+            name: "StarA",
+            ra_deg: 10.0,
+            dec_deg: 20.0,
+            catalog_magnitudes: cat_mags,
+        }];
+        let observations = vec![ObservedStarPhotometry {
+            star_name: "StarA",
+            filter: "R",
+            instrumental_flux: 100000.0,
+            exposure_s: 1.0,
+            airmass: 1.0,
+        }];
+        // Aucune observation dans le filtre demande ("V") -> erreur attendue.
+        assert!(solve_zero_point_and_extinction(&observations, &catalog, "V").is_err());
+    }
+
+    #[test]
+    fn solves_linear_regression_with_multiple_airmass_points() {
+        // ZP = 22.0, k = 0.20 : delta_m = ZP - k * airmass, exact sur 3 points -> RMS ~ 0.
+        let true_zp = 22.0;
+        let true_k = 0.20;
+        let mut cat_mags = HashMap::new();
+        cat_mags.insert("V", 10.0);
+        let catalog = vec![StandardStar {
+            name: "StarA",
+            ra_deg: 0.0,
+            dec_deg: 0.0,
+            catalog_magnitudes: cat_mags,
+        }];
+
+        let exposure_s = 1.0;
+        let observations: Vec<ObservedStarPhotometry> = [1.0_f64, 1.5, 2.0]
+            .into_iter()
+            .map(|airmass| {
+                let delta_m = true_zp - true_k * airmass;
+                let inst_mag = 10.0 - delta_m;
+                let flux = 10f64.powf(-inst_mag / 2.5) * exposure_s;
+                ObservedStarPhotometry {
+                    star_name: "StarA",
+                    filter: "V",
+                    instrumental_flux: flux,
+                    exposure_s,
+                    airmass,
+                }
+            })
+            .collect();
+
+        let cal = solve_zero_point_and_extinction(&observations, &catalog, "V").unwrap();
+        assert!((cal.zero_point_mag - true_zp).abs() < 1e-6);
+        assert!((cal.extinction_coefficient - true_k).abs() < 1e-6);
+        assert!(cal.residual_rms_mag < 1e-6);
+        assert!(cal.valid);
+        assert_eq!(cal.reference_star_count, 3);
     }
 }

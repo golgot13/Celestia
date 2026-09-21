@@ -218,4 +218,52 @@ mod tests {
         assert!((result.center_ra_deg - 10.15).abs() < 0.1);
         assert!((result.center_dec_deg - 20.175).abs() < 0.1);
     }
+
+    #[test]
+    fn rejects_too_few_detected_or_catalog_sources() {
+        let catalog = vec![
+            CatalogSource { id: 1, ra_deg: 10.0, dec_deg: 20.0, magnitude: 8.0 },
+            CatalogSource { id: 2, ra_deg: 10.2, dec_deg: 20.0, magnitude: 8.0 },
+            CatalogSource { id: 3, ra_deg: 10.0, dec_deg: 20.3, magnitude: 8.0 },
+        ];
+        let detected = vec![
+            DetectedSource { x: 100.0, y: 100.0, flux: 1000.0, snr: 10.0 },
+            DetectedSource { x: 300.0, y: 100.0, flux: 1000.0, snr: 10.0 },
+        ];
+
+        assert!(solve_blind_astrometry(&detected, &catalog, 1.0, 0.01).is_err());
+        assert!(solve_blind_astrometry(&catalog_as_detected(&catalog[..2]), &catalog[..2], 1.0, 0.01).is_err());
+    }
+
+    fn catalog_as_detected(sources: &[CatalogSource]) -> Vec<DetectedSource> {
+        sources
+            .iter()
+            .map(|s| DetectedSource { x: s.ra_deg, y: s.dec_deg, flux: 1.0, snr: 1.0 })
+            .collect()
+    }
+
+    #[test]
+    fn extract_triangles_returns_empty_below_three_points() {
+        assert!(extract_triangles(&[], 10).is_empty());
+        assert!(extract_triangles(&[(0.0, 0.0), (1.0, 1.0)], 10).is_empty());
+    }
+
+    #[test]
+    fn reports_unsolved_when_no_matching_asterism_found() {
+        // Motifs geometriquement trop dissemblables pour voter sur un triangle commun.
+        let catalog = vec![
+            CatalogSource { id: 1, ra_deg: 10.0, dec_deg: 20.0, magnitude: 8.0 },
+            CatalogSource { id: 2, ra_deg: 40.0, dec_deg: 60.0, magnitude: 8.0 },
+            CatalogSource { id: 3, ra_deg: 90.0, dec_deg: 5.0, magnitude: 8.0 },
+        ];
+        let detected = vec![
+            DetectedSource { x: 0.0, y: 0.0, flux: 1000.0, snr: 10.0 },
+            DetectedSource { x: 1.0, y: 0.0, flux: 1000.0, snr: 10.0 },
+            DetectedSource { x: 0.0, y: 1.0, flux: 1000.0, snr: 10.0 },
+        ];
+
+        let result = solve_blind_astrometry(&detected, &catalog, 1.0, 1e-9).unwrap();
+        assert!(!result.solved);
+        assert_eq!(result.matched_stars_count, 0);
+    }
 }

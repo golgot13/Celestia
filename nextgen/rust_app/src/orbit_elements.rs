@@ -199,7 +199,7 @@ pub fn compute_apparent_ephemeris(
 pub fn target_ephemeris_to_json(ephem: &TargetEphemeris) -> String {
     format!(
         "{{\n  \"name\": \"{}\",\n  \"target_jd\": {:.4},\n  \"ra_deg\": {:.6},\n  \"dec_deg\": {:.6},\n  \"heliocentric_distance_au\": {:.6},\n  \"geocentric_distance_au\": {:.6},\n  \"phase_angle_deg\": {:.4},\n  \"apparent_magnitude_v\": {:.2},\n  \"proper_motion_ra_arcsec_hr\": {:.4},\n  \"proper_motion_dec_arcsec_hr\": {:.4}\n}}\n",
-        ephem.name,
+        crate::jsonutil::escape_json_string(ephem.name),
         ephem.target_jd,
         ephem.ra_deg,
         ephem.dec_deg,
@@ -248,5 +248,31 @@ mod tests {
         assert!(ephem.heliocentric_distance_au > 2.5 && ephem.heliocentric_distance_au < 3.0);
         assert!(ephem.apparent_magnitude_v > 6.0 && ephem.apparent_magnitude_v < 10.0);
         assert!(ephem.proper_motion_ra_arcsec_hr.is_finite());
+    }
+
+    #[test]
+    fn solves_kepler_equation_for_circular_orbit() {
+        // Orbite circulaire (e=0): l'anomalie excentrique egale l'anomalie moyenne.
+        let m = 2.1;
+        let ea = solve_kepler_equation(m, 0.0);
+        assert!((ea - m).abs() < 1e-12);
+    }
+
+    #[test]
+    fn solves_kepler_equation_for_high_eccentricity_without_diverging() {
+        // Eccentricite proche de 1: le solveur doit converger sans produire NaN/Inf.
+        let m = 0.05;
+        let e = 0.95;
+        let ea = solve_kepler_equation(m, e);
+        assert!(ea.is_finite());
+        let reconstructed_m = (ea - e * ea.sin()).rem_euclid(2.0 * std::f64::consts::PI);
+        assert!((reconstructed_m - m).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clamps_out_of_range_eccentricity_instead_of_diverging() {
+        // e negatif ou >= 1 est hors domaine physique mais ne doit ni paniquer ni produire NaN.
+        assert!(solve_kepler_equation(1.0, -0.5).is_finite());
+        assert!(solve_kepler_equation(1.0, 1.5).is_finite());
     }
 }

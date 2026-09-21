@@ -242,7 +242,7 @@ pub fn nbody_report_to_json(report: &NBodyPropagationReport) -> String {
     for (i, body) in report.bodies.iter().enumerate() {
         json.push_str("    {\n");
         json.push_str("      \"name\": \"");
-        json.push_str(body.name);
+        json.push_str(&crate::jsonutil::escape_json_string(body.name));
         json.push_str("\",\n");
         json.push_str("      \"mass_kg\": ");
         json.push_str(&format!("{:.4e}", body.mass_kg));

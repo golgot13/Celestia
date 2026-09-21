@@ -14,6 +14,9 @@ pub struct CampaignTargetConfig {
     pub ra_deg: f64,
     pub dec_deg: f64,
     pub priority: u8,
+    /// Chemin vers une trame FITS reellement acquise pour ce cible (colonne CSV optionnelle).
+    /// Sans cette trame, aucune reduction/astrometrie n'est simulee: la cible reste "non acquise".
+    pub frame_path: Option<String>,
 }
 
 pub fn parse_campaign_config(text: &str) -> Result<CampaignConfig, String> {
@@ -46,6 +49,7 @@ pub fn parse_campaign_config(text: &str) -> Result<CampaignConfig, String> {
             let ra_deg = parts[1].parse::<f64>().map_err(|_| format!("invalid ra_deg in '{raw_line}'"))?;
             let dec_deg = parts[2].parse::<f64>().map_err(|_| format!("invalid dec_deg in '{raw_line}'"))?;
             let priority = parts[3].parse::<u8>().map_err(|_| format!("invalid priority in '{raw_line}'"))?;
+            let frame_path = parts.get(4).map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_string);
 
             if !target_name.is_empty() {
                 targets.push(CampaignTargetConfig {
@@ -53,6 +57,7 @@ pub fn parse_campaign_config(text: &str) -> Result<CampaignConfig, String> {
                     ra_deg,
                     dec_deg,
                     priority,
+                    frame_path,
                 });
             }
             continue;

@@ -289,7 +289,7 @@ pub fn solve_gauss_initial_orbit_determination(
 pub fn iod_result_to_json(result: &IODResult) -> String {
     format!(
         "{{\n  \"object_name\": \"{}\",\n  \"epoch_jd\": {:.4},\n  \"semi_major_axis_au\": {:.6},\n  \"eccentricity\": {:.6},\n  \"inclination_deg\": {:.4},\n  \"node_deg\": {:.4},\n  \"periapsis_deg\": {:.4},\n  \"mean_anomaly_deg\": {:.4},\n  \"orbital_period_years\": {:.4},\n  \"slant_ranges_au\": [{:.4}, {:.4}, {:.4}],\n  \"converged\": {}\n}}\n",
-        result.elements.name,
+        crate::jsonutil::escape_json_string(result.elements.name),
         result.elements.epoch_jd,
         result.semi_major_axis_au,
         result.eccentricity,
@@ -363,5 +363,45 @@ mod tests {
         assert!((iod.semi_major_axis_au - 2.50).abs() < 0.25);
         assert!((iod.eccentricity - 0.15).abs() < 0.1);
         assert!(iod.orbital_period_years > 3.0 && iod.orbital_period_years < 5.0);
+    }
+
+    #[test]
+    fn rejects_observations_with_duplicate_epochs() {
+        let make_obs = |epoch_jd: f64| AstrometricObservation {
+            epoch_jd,
+            ra_deg: 10.0,
+            dec_deg: 5.0,
+            observer_pos_au: [1.0, 0.0, 0.0],
+        };
+        // obs1 et obs2 partagent le meme instant -> tau1 == 0.
+        let obs1 = make_obs(2459000.0);
+        let obs2 = make_obs(2459000.0);
+        let obs3 = make_obs(2459010.0);
+
+        let result = solve_gauss_initial_orbit_determination(&obs1, &obs2, &obs3, "test");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_coplanar_sightlines() {
+        // Les trois lignes de visee sont identiques (memes RA/Dec) -> triple produit nul.
+        let obs = |epoch_jd: f64, observer_pos_au: [f64; 3]| AstrometricObservation {
+            epoch_jd,
+            ra_deg: 10.0,
+            dec_deg: 5.0,
+            observer_pos_au,
+        };
+        let obs1 = obs(2459000.0, [1.0, 0.0, 0.0]);
+        let obs2 = obs(2459005.0, [0.996, 0.086, 0.0]);
+        let obs3 = obs(2459010.0, [0.985, 0.171, 0.0]);
+
+        let result = solve_gauss_initial_orbit_determination(&obs1, &obs2, &obs3, "test");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_degenerate_zero_state_vector() {
+        let result = state_vector_to_keplerian_elements([0.0, 0.0, 0.0], [0.0, 0.017, 0.0], 2459000.0, "test");
+        assert!(result.is_err());
     }
 }

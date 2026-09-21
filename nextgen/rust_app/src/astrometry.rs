@@ -87,9 +87,64 @@ pub fn solve_wcs_from_reference_points(points: &[(PixelCoord, WorldCoord)]) -> O
     })
 }
 
+/// Lit une transformation WCS a partir des mots-cles reellement presents dans un
+/// en-tete FITS (CRVAL1/2, CRPIX1/2, CD1_1/CD2_2). Renvoie `None` si l'un des
+/// mots-cles requis est absent ou non fini: aucune valeur n'est inventee.
+pub fn extract_wcs_from_header(header: &crate::FitsHeader) -> Option<WcsTransform> {
+    let crval_ra_deg = header.get_float("CRVAL1")?;
+    let crval_dec_deg = header.get_float("CRVAL2")?;
+    let crpix_x = header.get_float("CRPIX1")?;
+    let crpix_y = header.get_float("CRPIX2")?;
+    let cd11 = header.get_float("CD1_1")?;
+    let cd22 = header.get_float("CD2_2")?;
+    let cd12 = header.get_float("CD1_2").unwrap_or(0.0);
+    let cd21 = header.get_float("CD2_1").unwrap_or(0.0);
+
+    let transform = WcsTransform {
+        crpix_x,
+        crpix_y,
+        crval_ra_deg,
+        crval_dec_deg,
+        cd11,
+        cd12,
+        cd21,
+        cd22,
+    };
+
+    let all_finite = [crval_ra_deg, crval_dec_deg, crpix_x, crpix_y, cd11, cd22, cd12, cd21]
+        .iter()
+        .all(|value| value.is_finite());
+    if !all_finite || cd11 == 0.0 || cd22 == 0.0 {
+        return None;
+    }
+
+    Some(transform)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_real_wcs_from_header_when_keywords_present() {
+        let mut header = crate::FitsHeader::new();
+        header.set_float("CRVAL1", 10.5, None);
+        header.set_float("CRVAL2", 41.2, None);
+        header.set_float("CRPIX1", 512.0, None);
+        header.set_float("CRPIX2", 512.0, None);
+        header.set_float("CD1_1", 0.0002, None);
+        header.set_float("CD2_2", 0.0002, None);
+
+        let wcs = extract_wcs_from_header(&header).expect("wcs should be extracted");
+        assert!((wcs.crval_ra_deg - 10.5).abs() < 1e-9);
+        assert!((wcs.crpix_x - 512.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn does_not_fabricate_wcs_when_keywords_are_missing() {
+        let header = crate::FitsHeader::new();
+        assert!(extract_wcs_from_header(&header).is_none());
+    }
 
     #[test]
     fn world_to_pixel_returns_zero_at_reference_point() {

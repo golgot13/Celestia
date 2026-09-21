@@ -57,7 +57,9 @@ M45,56.75,24.1167,3
         let app = build_application(text, "R", 60.0, 2, Some(std::env::temp_dir().to_str().unwrap())).unwrap();
         assert_eq!(app.config_name, "NGC_Example");
         assert_eq!(app.name, "Observatory::NGC_Example");
-        assert!(app.ready);
-        assert_eq!(app.phase, crate::ServicePhase::Complete);
+        // Aucune trame reellement acquise fournie: pas de simulation, l'application
+        // ne doit pas se declarer prete.
+        assert!(!app.ready);
+        assert_eq!(app.phase, crate::ServicePhase::PublishResults);
     }
 }

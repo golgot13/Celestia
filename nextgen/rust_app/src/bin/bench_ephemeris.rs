@@ -6,13 +6,13 @@ use std::time::Instant;
 fn main() {
     let sample_a = EphemerisSample {
         julian_day: 2451545.0,
-        right_ascension_rad: 0.2,
-        declination_rad: 0.3,
+        ra_rad: 0.2,
+        dec_rad: 0.3,
     };
     let sample_b = EphemerisSample {
         julian_day: 2451555.0,
-        right_ascension_rad: 0.8,
-        declination_rad: 1.1,
+        ra_rad: 0.8,
+        dec_rad: 1.1,
     };
 
     let size = 1_000_000usize;

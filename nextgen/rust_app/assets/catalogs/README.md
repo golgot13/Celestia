@@ -29,6 +29,22 @@ Si aucun fichier n'est present, un champ synthetique de secours est affiche et l
 indique explicitement `stellar_catalog=synthetic_fallback`. Ce champ ne doit pas etre
 utilise pour une analyse scientifique.
 
+## Donnees telechargees
+
+Les fichiers suivants proviennent du Centre de Donnees astronomiques de Strasbourg (CDS):
+
+- `hip_main.dat`: catalogue principal Hipparcos ESA 1997, 118218 etoiles, lu directement
+	par le parseur `HipparcosMain` du coeur Rust. Source: `https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat`.
+	La distribution CDS indique une licence CC-BY-NC-3.0 IGO; verifier les conditions avant
+	tout usage commercial.
+- `ngc2000.dat`: catalogue NGC 2000.0, 13226 objets non stellaires (galaxies, amas,
+	nebuleuses et objets associes). Source: `https://cdsarc.cds.unistra.fr/ftp/cats/VII/118/ngc2000.dat`.
+	Ce fichier est une source documentaire de donnees du ciel profond; son format fixe NGC
+	2000.0 n'est pas encore branche sur `load_star_catalog`, qui attend un catalogue d'etoiles.
+	Le CDS signale des restrictions d'usage non commercial liees a Sky Publishing.
+
+Ces fichiers sont des donnees externes reelles, pas des donnees generees par l'application.
+
 ## Autres astres
 
 Le systeme solaire est integre dans le coeur Rust via `solar_system_catalogue()`. Il

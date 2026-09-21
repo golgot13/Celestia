@@ -255,7 +255,7 @@ pub fn compute_doppler_radial_velocity(
 pub fn radial_velocity_to_json(rv: &RadialVelocityMeasurement) -> String {
     format!(
         "{{\n  \"line_name\": \"{}\",\n  \"rest_wavelength_angstrom\": {:.4},\n  \"observed_wavelength_angstrom\": {:.4},\n  \"doppler_shift_angstrom\": {:.4},\n  \"radial_velocity_km_s\": {:.2},\n  \"redshift_z\": {:.6}\n}}\n",
-        rv.line_name,
+        crate::jsonutil::escape_json_string(rv.line_name),
         rv.rest_wavelength_angstrom,
         rv.observed_wavelength_angstrom,
         rv.doppler_shift_angstrom,

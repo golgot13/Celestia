@@ -153,7 +153,10 @@ fn report_to_json(path: &str, image: &FitsImage, saturation_limit_adu: f64) -> S
     let statistics = compute_frame_statistics(&image.data, saturation_limit_adu);
     let mut json = String::new();
     json.push_str("{\n");
-    json.push_str(&format!("  \"path\": \"{}\",\n", path.replace('\\', "/")));
+    json.push_str(&format!(
+        "  \"path\": \"{}\",\n",
+        observatory_core::escape_json_string(&path.replace('\\', "/"))
+    ));
     json.push_str(&format!("  \"width\": {},\n", image.width));
     json.push_str(&format!("  \"height\": {},\n", image.height));
     json.push_str(&format!("  \"bitpix\": {:?},\n", image.bitpix));

@@ -112,16 +112,16 @@ impl ObservatoryEventBroker {
             json.push_str(&e.timestamp_ms.to_string());
             json.push_str(",\n");
             json.push_str("      \"topic\": \"");
-            json.push_str(&e.topic);
+            json.push_str(&crate::jsonutil::escape_json_string(&e.topic));
             json.push_str("\",\n");
             json.push_str("      \"severity\": \"");
             json.push_str(&format!("{:?}", e.severity));
             json.push_str("\",\n");
             json.push_str("      \"source\": \"");
-            json.push_str(&e.source);
+            json.push_str(&crate::jsonutil::escape_json_string(&e.source));
             json.push_str("\",\n");
             json.push_str("      \"payload\": \"");
-            json.push_str(&e.payload.replace('"', "\\\""));
+            json.push_str(&crate::jsonutil::escape_json_string(&e.payload));
             json.push_str("\"\n    }");
             if i + 1 < self.events.len() {
                 json.push(',');

@@ -1,9 +1,9 @@
 use crate::{
     build_campaign, build_campaign_report, build_sequence, build_session_summary,
-    config_to_targets, execute_campaign, initialize_instrument, initialize_mount,
-    parse_campaign_config, plan_observation, reduce_sequence, solve_wcs_from_reference_points,
+    config_to_targets, execute_campaign, extract_wcs_from_header, initialize_instrument,
+    initialize_mount, parse_campaign_config, plan_observation, read_fits_file, reduce_sequence,
     start_capture, write_campaign_report_json, write_session_summary_json, CaptureSession,
-    InstrumentConfig, ObservationMeta, PixelCoord, SequenceStep, WorldCoord,
+    InstrumentConfig, ObservationMeta, SequenceStep,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,23 +72,21 @@ pub fn run_observation_cycle(
         .map(plan_observation)
         .collect::<Vec<_>>();
 
-    let astrometry_points = targets
+    let astrometry_points: Vec<bool> = config
+        .targets
         .iter()
-        .enumerate()
-        .map(|(index, target)| {
-            let pixel = PixelCoord {
-                x: 100.0 + index as f64 * 50.0,
-                y: 200.0 + index as f64 * 30.0,
-            };
-            let world = WorldCoord {
-                ra_deg: target.ra_deg,
-                dec_deg: target.dec_deg,
-            };
-            (pixel, world)
+        .map(|target_config| {
+            target_config
+                .frame_path
+                .as_deref()
+                .and_then(|path| read_fits_file(path).ok())
+                .map(|image| extract_wcs_from_header(&image.header).is_some())
+                .unwrap_or(false)
         })
-        .collect::<Vec<_>>();
-    let astrometry_ready = solve_wcs_from_reference_points(&astrometry_points).is_some()
-        && astrometry_points.iter().all(|(_, world)| world.ra_deg.is_finite() && world.dec_deg.is_finite());
+        .collect();
+    // Astrometrie prouvee uniquement si CHAQUE cible a une trame reellement acquise
+    // portant un WCS valide dans son en-tete: aucun point de reference n'est invente.
+    let astrometry_ready = !astrometry_points.is_empty() && astrometry_points.iter().all(|&ready| ready);
 
     let acquisition_ready = mount.tracking && instrument.ready && instrument.exposure_ready && observations.iter().all(|obs| obs.usable) && astrometry_ready;
 
@@ -100,27 +98,29 @@ pub fn run_observation_cycle(
         enabled: acquisition_ready,
     });
 
-    let reductions = targets
+    let reductions = config
+        .targets
         .iter()
-        .map(|_target| reduce_sequence(crate::ReductionRequest {
-            width: 16,
-            height: 16,
-            image: (0..256)
-                .map(|index| {
-                    let x = index % 16;
-                    let y = index / 16;
-                    let dx = x as f64 - 8.0;
-                    let dy = y as f64 - 8.0;
-                    let base = 10.0 + config.bias + config.dark_current;
-                    let star = 120.0 * (-((dx * dx + dy * dy) / (2.0 * 1.5 * 1.5))).exp();
-                    base + star / config.flat_field.max(1e-12)
-                })
-                .collect(),
-            bias: config.bias,
-            dark_current: config.dark_current,
-            flat_field: config.flat_field,
-            threshold: config.threshold,
-        }))
+        .map(|target_config| {
+            // Sans trame reellement acquise (frame_path absent ou illisible), on ne simule
+            // aucune donnee: une requete vide fait echouer reduce_sequence proprement (valid=false).
+            let (width, height, image) = target_config
+                .frame_path
+                .as_deref()
+                .and_then(|path| read_fits_file(path).ok())
+                .map(|frame| (frame.width, frame.height, frame.data))
+                .unwrap_or((0, 0, Vec::new()));
+
+            reduce_sequence(crate::ReductionRequest {
+                width,
+                height,
+                image,
+                bias: config.bias,
+                dark_current: config.dark_current,
+                flat_field: config.flat_field,
+                threshold: config.threshold,
+            })
+        })
         .collect::<Vec<_>>();
 
     let execution = execute_campaign(&targets, &reductions);
@@ -164,7 +164,7 @@ mod tests {
     use super::run_observation_cycle;
 
     #[test]
-    fn runs_observation_cycle_for_valid_campaign() {
+    fn runs_observation_cycle_without_frames_reports_not_ready() {
         let text = r#"
 [campaign]
 name=NGC_Example
@@ -178,12 +178,69 @@ M31,10.6847,41.2687,5
 M45,56.75,24.1167,3
 "#;
 
+        // Aucune trame reellement acquise (frame_path absent): pas de simulation de
+        // donnees, acquisition/astrometrie doivent rester explicitement "non pretes".
         let result = run_observation_cycle(text, "R", 60.0, 2, Some(std::env::temp_dir().to_str().unwrap())).unwrap();
-        assert!(result.ready);
         assert!(result.campaign_ready);
         assert!(result.session_ready);
-        assert!(result.acquisition_ready);
+        assert!(!result.acquisition_ready);
+        assert!(!result.astrometry_ready);
+        assert!(!result.ready);
+    }
+
+    #[test]
+    fn runs_observation_cycle_with_real_acquired_frames_is_ready() {
+        use crate::{create_astronomical_fits_image, write_fits_binary};
+
+        let dir = std::env::temp_dir().join(format!(
+            "controller_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let make_frame = |name: &str, ra: f64, dec: f64| {
+            let width = 16usize;
+            let height = 16usize;
+            let data: Vec<f64> = (0..width * height)
+                .map(|index| {
+                    let x = (index % width) as f64 - 8.0;
+                    let y = (index / width) as f64 - 8.0;
+                    10.0 + 120.0 * (-((x * x + y * y) / (2.0 * 1.5 * 1.5))).exp()
+                })
+                .collect();
+            let mut image = create_astronomical_fits_image(&data, width, height, name, "R", 60.0, 2459000.5);
+            // WCS reellement embarque dans l'en-tete (simule ici une trame deja plate-solved).
+            image.header.set_float("CRVAL1", ra, None);
+            image.header.set_float("CRVAL2", dec, None);
+            image.header.set_float("CRPIX1", 8.0, None);
+            image.header.set_float("CRPIX2", 8.0, None);
+            image.header.set_float("CD1_1", 0.0002, None);
+            image.header.set_float("CD2_2", 0.0002, None);
+            image
+        };
+
+        let m31_path = dir.join("m31.fits");
+        write_fits_binary(&make_frame("M31", 10.6847, 41.2687), m31_path.to_str().unwrap()).unwrap();
+        let m45_path = dir.join("m45.fits");
+        write_fits_binary(&make_frame("M45", 56.75, 24.1167), m45_path.to_str().unwrap()).unwrap();
+
+        let text = format!(
+            "\n[campaign]\nname=NGC_Example\nbias=5.0\ndark_current=1.0\nflat_field=2.0\nthreshold=25.0\n\n[target]\nM31,10.6847,41.2687,5,{}\nM45,56.75,24.1167,3,{}\n",
+            m31_path.to_str().unwrap(),
+            m45_path.to_str().unwrap()
+        );
+
+        let result = run_observation_cycle(&text, "R", 60.0, 2, Some(dir.to_str().unwrap())).unwrap();
+        assert!(result.campaign_ready);
+        assert!(result.session_ready);
         assert!(result.astrometry_ready);
-        assert!(result.report_ready);
+        assert!(result.acquisition_ready);
+        assert!(result.ready);
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

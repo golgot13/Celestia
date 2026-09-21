@@ -259,4 +259,45 @@ mod tests {
         assert_eq!(model.star_count, 4);
         assert!(model.rms_residual_arcsec < 25.0);
     }
+
+    #[test]
+    fn rejects_pointing_model_with_fewer_than_four_stars() {
+        let cond = AtmosphericConditions::default();
+        let stars = vec![
+            PointingCalibrationStar {
+                catalog_ra_deg: 0.0,
+                catalog_dec_deg: 30.0,
+                mount_hour_angle_deg: 0.0,
+                mount_dec_deg: 30.0,
+                lst_deg: 0.0,
+                site_latitude_deg: 44.0,
+            },
+            PointingCalibrationStar {
+                catalog_ra_deg: 90.0,
+                catalog_dec_deg: 45.0,
+                mount_hour_angle_deg: 0.0,
+                mount_dec_deg: 45.0,
+                lst_deg: 90.0,
+                site_latitude_deg: 44.0,
+            },
+            PointingCalibrationStar {
+                catalog_ra_deg: 180.0,
+                catalog_dec_deg: 60.0,
+                mount_hour_angle_deg: 0.0,
+                mount_dec_deg: 60.0,
+                lst_deg: 180.0,
+                site_latitude_deg: 44.0,
+            },
+        ];
+
+        let result = solve_pointing_model_least_squares(&stars, &cond);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn refraction_is_zero_below_horizon() {
+        let cond = AtmosphericConditions::default();
+        let below_horizon_rad = (-1.0_f64).to_radians();
+        assert_eq!(compute_true_atmospheric_refraction(below_horizon_rad, &cond), 0.0);
+    }
 }
