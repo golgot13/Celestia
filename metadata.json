@@ -1,0 +1,5 @@
+{
+  "name": "Celestia Observatory Core",
+  "description": "Astronomical observatory control, real-time azimuthal sky chart, FITS photometric reduction, 3D solar system simulator, and FLRW cosmology workbench.",
+  "requestFramePermissions": []
+}
